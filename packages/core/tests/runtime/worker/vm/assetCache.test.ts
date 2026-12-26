@@ -193,10 +193,16 @@ it('reads bundled assets and their source maps from disk without requesting byte
 });
 
 it('requests only the assets that a reused worker does not have', async () => {
-  const getAssetsByEntry = rs.fn(async (names: string[] = [], _mapNames?: string[]) => ({
-    assetFiles: Object.fromEntries(names.map((name) => [name, `code ${name}`])),
-    sourceMaps: Object.fromEntries(names.map((name) => [name, `map ${name}`])),
-  }));
+  const getAssetsByEntry = rs.fn(
+    async (names: string[] = [], _mapNames?: string[]) => ({
+      assetFiles: Object.fromEntries(
+        names.map((name) => [name, `code ${name}`]),
+      ),
+      sourceMaps: Object.fromEntries(
+        names.map((name) => [name, `map ${name}`]),
+      ),
+    }),
+  );
   const load = (assetNames: string[]) =>
     loadTaskAssets(
       { assetNames, context: { pool: 'forks', workerCacheLimit: 4096 } },

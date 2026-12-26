@@ -148,6 +148,8 @@ export class TestRunner {
     TestContext,
     AbortController
   >();
+  /** Tests whose fixtures are tearing down. */
+  private readonly tearingDown = new WeakSet<TestCase>();
 
   private concurrentTasks = 0;
 
@@ -618,18 +620,23 @@ export class TestRunner {
         }
       }
 
-      for (const fn of fixtureCleanups) {
-        try {
-          await fn();
-        } catch (error) {
-          result.status = 'failed';
-          result.errors ??= [];
-          result.errors.push(...(await formatTestError(error)));
-          test.context.task.result = result;
-          if (!failureScreenshotCaptured) {
-            await captureFailedAttempt();
+      this.tearingDown.add(test);
+      try {
+        for (const fn of fixtureCleanups) {
+          try {
+            await fn();
+          } catch (error) {
+            result.status = 'failed';
+            result.errors ??= [];
+            result.errors.push(...(await formatTestError(error)));
+            test.context.task.result = result;
+            if (!failureScreenshotCaptured) {
+              await captureFailedAttempt();
+            }
           }
         }
+      } finally {
+        this.tearingDown.delete(test);
       }
 
       for (const fn of [...test.onFinished]) {
@@ -1237,7 +1244,13 @@ export class TestRunner {
     if (!test) {
       throw new Error('onTestFinished() can only be called inside a test');
     }
-    test.onFinished.push(
+    // `test.onFinished` is kept in run order. A test's callbacks go to the front,
+    // so they run last to first, ahead of the "was not awaited" checks that async
+    // assertions push. Callbacks from a fixture's teardown go to the end, after
+    // everything that can still fail the test: `@rstest/playwright` relies on it
+    // to close its context and to keep or drop the trace.
+    const add = this.tearingDown.has(test) ? 'push' : 'unshift';
+    test.onFinished[add](
       wrapTimeout({
         name: 'onTestFinished hook',
         fn,
